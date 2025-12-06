@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador de Casos Clínicos - Laboratorio</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        
+        body { font-family: 'Inter', sans-serif; background-color: #f8fafc; height: 100vh; overflow: hidden; }
+        
+        .fade-in { animation: fadeIn 0.3s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .shake { animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shake { 10%, 90% { transform: translate3d(-1px, 0, 0); } 20%, 80% { transform: translate3d(2px, 0, 0); } 30%, 50%, 70% { transform: translate3d(-4px, 0, 0); } 40%, 60% { transform: translate3d(4px, 0, 0); } }
+
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+
+        .lab-value-high { color: #dc2626; font-weight: 700; }
+        .lab-value-low { color: #2563eb; font-weight: 700; }
+        .lab-value-normal { color: #059669; }
+
+        .selected-tab { border-bottom: 3px solid #2563eb; color: #1e40af; background-color: rgba(37, 99, 235, 0.05); }
+        .disabled-tab { opacity: 0.5; cursor: not-allowed; background-color: #f1f5f9; }
+
+        .option-btn:hover { border-color: #3b82f6; background-color: #eff6ff; }
+        .option-btn.correct { border-color: #22c55e; background-color: #dcfce7; pointer-events: none; }
+        .option-btn.wrong { border-color: #ef4444; background-color: #fee2e2; pointer-events: none; }
+        
+        .case-item.active { background-color: #eff6ff; border-left: 4px solid #3b82f6; }
+    </style>
+</head>
+<body class="flex flex-col h-screen text-slate-800">
+
+    <!-- Header -->
+    <header class="bg-slate-900 text-white p-3 shadow-md flex justify-between items-center z-20 shrink-0 h-16">
+        <div class="flex items-center gap-3">
+            <div class="bg-blue-600 p-1.5 rounded">
+                <i class="fa-solid fa-hospital-user text-lg text-white"></i>
+            </div>
+            <div>
+                <h1 class="text-lg font-bold tracking-wide">LAB-SIM v4.1</h1>
+                <p class="text-[10px] text-slate-400 uppercase">Edición TP1-TP7</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-4">
+            <div class="flex flex-col items-end">
+                <span class="text-[10px] text-slate-400 uppercase">Eficiencia Diagnóstica</span>
+                <div class="w-32 h-2 bg-slate-700 rounded-full overflow-hidden mt-1">
+                    <div id="efficiency-bar" class="h-full bg-green-500 transition-all duration-500" style="width: 100%"></div>
+                </div>
+            </div>
+            <button onclick="window.location.reload()" class="bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded text-xs border border-slate-600 transition">
+                <i class="fa-solid fa-power-off mr-1"></i> Reiniciar
+            </button>
+        </div>
+    </header>
+
+    <div class="flex flex-1 overflow-hidden">
+        
+        <!-- Sidebar -->
+        <aside class="w-72 bg-white border-r border-slate-200 flex flex-col z-10 shadow-lg">
+            <div class="p-4 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
+                <h2 class="font-bold text-slate-700 text-xs uppercase tracking-wider">Lista de Pacientes</h2>
+                <span class="text-xs font-mono bg-slate-200 px-2 py-0.5 rounded text-slate-600" id="cases-count">0/6</span>
+            </div>
+            <div class="flex-1 overflow-y-auto p-2 space-y-1" id="case-list"></div>
+        </aside>
+
+        <!-- Workspace -->
+        <main class="flex-1 flex flex-col bg-slate-100 relative">
+            
+            <!-- Empty State -->
+            <div id="empty-state" class="absolute inset-0 flex flex-col items-center justify-center text-slate-400 z-0">
+                <div class="bg-white p-6 rounded-full shadow-sm mb-4">
+                    <i class="fa-solid fa-user-doctor text-4xl text-blue-200"></i>
+                </div>
+                <h3 class="font-bold text-slate-600 text-lg">Guardia de Laboratorio</h3>
+                <p class="text-sm mt-2">Seleccione un paciente para comenzar el análisis.</p>
+            </div>
+
+            <!-- Active Case -->
+            <div id="active-case-container" class="hidden flex flex-col h-full fade-in z-10 w-full">
+                
+                <!-- Patient Bar -->
+                <div class="bg-white px-6 py-3 shadow-sm border-b border-slate-200 flex justify-between items-center shrink-0 h-20">
+                    <div class="flex items-center gap-4">
+                        <div class="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-sm shadow-md" id="patient-initials">JP</div>
+                        <div>
+                            <h2 class="text-base font-bold leading-tight text-slate-800" id="patient-name">Juan Pérez</h2>
+                            <p class="text-xs text-slate-500 font-medium" id="patient-details">Varón, 45 años</p>
+                        </div>
+                    </div>
+                    <!-- Vitals Summary -->
+                    <div class="flex gap-6 text-xs text-slate-600 border-l pl-6 border-slate-100">
+                        <div class="text-center"><span class="block font-bold text-slate-400 text-[10px] uppercase">TA</span> <span id="mini-bp" class="font-mono text-sm">120/80</span></div>
+                        <div class="text-center"><span class="block font-bold text-slate-400 text-[10px] uppercase">FC</span> <span id="mini-hr" class="font-mono text-sm">80</span></div>
+                        <div class="text-center"><span class="block font-bold text-slate-400 text-[10px] uppercase">Tª</span> <span id="mini-temp" class="font-mono text-sm">36.5</span></div>
+                        <div class="text-center"><span class="block font-bold text-slate-400 text-[10px] uppercase">SatO2</span> <span id="mini-sat" class="font-mono text-sm">98%</span></div>
+                    </div>
+                </div>
+
+                <!-- Tabs -->
+                <div class="bg-white border-b border-slate-200 px-6 flex gap-1 text-sm font-medium text-slate-500 shrink-0 h-12 shadow-sm z-10">
+                    <button onclick="trySwitchTab('history')" id="tab-btn-history" class="h-full px-4 border-b-2 border-transparent hover:text-blue-600 flex items-center gap-2 selected-tab transition-colors">
+                        <i class="fa-solid fa-file-medical text-xs"></i> 1. Historia Clínica
+                    </button>
+                    <button onclick="trySwitchTab('lab')" id="tab-btn-lab" class="h-full px-4 border-b-2 border-transparent flex items-center gap-2 disabled-tab transition-colors">
+                        <i class="fa-solid fa-flask text-xs"></i> 2. Solicitud <i class="fa-solid fa-lock text-[10px] opacity-50 ml-1" id="lock-lab"></i>
+                    </button>
+                    <button onclick="trySwitchTab('diagnosis')" id="tab-btn-diagnosis" class="h-full px-4 border-b-2 border-transparent flex items-center gap-2 disabled-tab transition-colors">
+                        <i class="fa-solid fa-user-check text-xs"></i> 3. Diagnóstico <i class="fa-solid fa-lock text-[10px] opacity-50 ml-1" id="lock-diag"></i>
+                    </button>
+                </div>
+
+                <!-- Content -->
+                <div class="flex-1 overflow-y-auto p-6 relative bg-slate-50">
+                    
+                    <!-- TAB 1: HISTORY -->
+                    <div id="tab-history" class="max-w-4xl mx-auto space-y-6 pb-10">
+                        <div class="bg-white p-8 rounded-xl shadow-sm border border-slate-200">
+                            <h3 class="text-xs font-bold text-blue-600 uppercase mb-4 flex items-center gap-2">
+                                <i class="fa-solid fa-notes-medical"></i> Anamnesis
+                            </h3>
+                            <p class="text-base text-slate-700 leading-relaxed mb-8 pl-4 border-l-4 border-blue-100" id="history-main">...</p>
+                            
+                            <h3 class="text-xs font-bold text-blue-600 uppercase mb-4 flex items-center gap-2">
+                                <i class="fa-solid fa-stethoscope"></i> Exploración Física y Antecedentes
+                            </h3>
+                            <div class="bg-slate-50 rounded-lg p-4 border border-slate-100">
+                                <ul class="space-y-3 text-sm text-slate-600" id="history-list"></ul>
+                            </div>
+                        </div>
+                        <div class="flex justify-end">
+                            <button onclick="unlockTab('lab')" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-lg shadow-md text-sm font-medium transition flex items-center gap-2 transform active:scale-95">
+                                Proceder a Solicitud de Pruebas <i class="fa-solid fa-arrow-right"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- TAB 2: LAB (FULL MENU) -->
+                    <div id="tab-lab" class="hidden h-full flex gap-6 pb-2">
+                        <!-- Menu -->
+                        <div class="w-80 bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col h-full overflow-hidden shrink-0">
+                            <div class="p-4 bg-slate-50 border-b border-slate-100">
+                                <h3 class="font-bold text-xs uppercase text-slate-700 flex items-center gap-2">
+                                    <i class="fa-solid fa-list-check text-blue-500"></i> Catálogo LIMS
+                                </h3>
+                                <p class="text-[10px] text-slate-400 mt-1">Seleccione las pruebas indicadas.</p>
+                            </div>
+                            <div class="flex-1 overflow-y-auto p-2 space-y-1 bg-slate-50/50" id="full-test-menu">
+                                <!-- Injected JS -->
+                            </div>
+                        </div>
+
+                        <!-- Results -->
+                        <div class="flex-1 bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col h-full overflow-hidden">
+                            <div class="p-4 bg-white border-b border-slate-100 flex justify-between items-center shadow-sm z-10">
+                                <span class="font-bold text-xs uppercase text-slate-700 flex items-center gap-2">
+                                    <i class="fa-solid fa-print text-slate-400"></i> Informe de Resultados
+                                </span>
+                                <span id="lab-feedback" class="text-xs px-2 py-1 rounded bg-slate-100 text-slate-500 font-medium">Esperando solicitud...</span>
+                            </div>
+                            <div class="flex-1 overflow-y-auto p-6 bg-slate-50 relative" id="results-area">
+                                <div id="empty-results" class="absolute inset-0 flex flex-col items-center justify-center text-slate-300">
+                                    <i class="fa-solid fa-vial-circle-check text-5xl mb-3 opacity-30"></i>
+                                    <p class="text-sm font-medium">Panel de resultados vacío.</p>
+                                </div>
+                            </div>
+                            <div class="p-4 border-t border-slate-100 bg-white flex justify-end">
+                                <button id="btn-diag" onclick="unlockTab('diagnosis')" class="bg-slate-300 text-white px-5 py-2.5 rounded-lg text-sm font-medium cursor-not-allowed transition flex items-center gap-2" disabled>
+                                    <i class="fa-solid fa-user-md"></i> Emitir Diagnóstico
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- TAB 3: DIAGNOSIS -->
+                    <div id="tab-diagnosis" class="hidden max-w-2xl mx-auto pb-10 pt-4">
+                        <div class="bg-white p-8 rounded-xl shadow-lg border border-slate-200 text-center relative overflow-hidden">
+                            <div class="mb-8">
+                                <div class="w-16 h-16 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center text-3xl mx-auto mb-4 border border-blue-100">
+                                    <i class="fa-solid fa-clipboard-question"></i>
+                                </div>
+                                <h3 class="text-xl font-bold text-slate-800">Juicio Clínico Final</h3>
+                                <p class="text-sm text-slate-500 mt-2 mx-auto max-w-md" id="diag-question">...</p>
+                            </div>
+                            <div class="space-y-3 text-left" id="diag-options"></div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Toast Notification (Feedback) -->
+    <div id="toast" class="fixed bottom-6 right-6 bg-white border-l-4 p-4 rounded shadow-2xl transform translate-y-32 transition-transform duration-500 z-50 flex items-start gap-3 max-w-sm border-slate-200">
+        <div id="toast-icon" class="mt-1 text-xl"></div>
+        <div>
+            <h4 id="toast-title" class="font-bold text-sm text-slate-800"></h4>
+            <p id="toast-msg" class="text-xs text-slate-600 mt-1 leading-snug"></p>
+        </div>
+    </div>
+
+    <!-- Modal Final -->
+    <div id="modal" class="fixed inset-0 bg-slate-900/60 flex items-center justify-center z-50 hidden backdrop-blur-sm transition-opacity opacity-0">
+        <div class="bg-white rounded-xl shadow-2xl max-w-xl w-full mx-4 p-0 transform scale-95 transition-transform overflow-hidden">
+            <div id="modal-header-bg" class="p-6 text-center border-b border-slate-100 bg-slate-50">
+                <div id="modal-icon" class="w-16 h-16 rounded-full flex items-center justify-center text-3xl mx-auto mb-3 shadow-sm bg-white"></div>
+                <h2 id="modal-title" class="text-xl font-bold text-slate-800"></h2>
+            </div>
+            <div class="p-6">
+                <div id="modal-content" class="text-sm text-slate-600 leading-relaxed bg-blue-50/50 p-4 rounded-lg border border-blue-100 mb-6"></div>
+                <div class="flex justify-end">
+                    <button onclick="closeModal()" class="bg-slate-800 hover:bg-slate-700 text-white px-6 py-2.5 rounded-lg text-sm font-medium transition shadow-sm">Entendido</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script>
+    /**
+     * CATÁLOGO MAESTRO DE PRUEBAS (Global para todos los casos)
+     * Ampliado con pruebas del TP 7.
+     */
+    const MASTER_TEST_LIST = [
+        // Hematología
+        { id: "hemograma", name: "Hemograma Completo", category: "Hematología" },
+        { id: "coagulacion", name: "Coagulación (TP/INR/APTT)", category: "Hematología" },
+        // Bioquímica
+        { id: "bioq_gral", name: "Bioquímica General (Glu, Urea, Crea, Iones)", category: "Bioquímica" },
+        { id: "bioq_hepatica", name: "Perfil Hepático (GOT, GPT, GGT, Bili)", category: "Bioquímica" },
+        { id: "marcadores_card", name: "Marcadores Cardíacos (TnI, CK-MB)", category: "Bioquímica" },
+        { id: "bioq_muscular", name: "Enzimas Musculares (CPK, LDH)", category: "Bioquímica" },
+        { id: "procalcitonina", name: "Procalcitonina / PCR", category: "Bioquímica" }, // TP 7
+        { id: "lactato", name: "Lactato Sérico", category: "Bioquímica" }, // TP 7 Sepsis
+        // Respiratorio
+        { id: "gasometria", name: "Gasometría Arterial", category: "Respiratorio" },
+        // Orina
+        { id: "orina_sist", name: "Sistemático de Orina + Sedimento", category: "Orina" },
+        { id: "orina_tox", name: "Tóxicos en Orina", category: "Orina" },
+        { id: "test_embarazo", name: "Test de Embarazo (beta-HCG)", category: "Orina" },
+        // Microbiología
+        { id: "cultivo_orina", name: "Urocultivo", category: "Microbiología" },
+        { id: "cultivo_esputo", name: "Cultivo de Esputo", category: "Microbiología" }, // TP 7
+        { id: "hemocultivo", name: "Hemocultivos (x2)", category: "Microbiología" }, // TP 7
+        // Imagen
+        { id: "rx_torax", name: "Radiografía de Tórax", category: "Imagen" } // TP 7
+    ];
+
+    /**
+     * DATA STORE - CASOS CLÍNICOS
+     * Historias ampliadas y Caso 6 añadido.
+     */
+    const cases = [
+        {
+            id: 1,
+            title: "Abdomen Agudo",
+            tp: "TP 5 - Hepático",
+            patient: { name: "Antonio G.", gender: "Varón", age: 45, vitals: { bp: "135/85 mmHg", hr: "88 lpm", temp: "37.2 ºC", sat: "97%" } },
+            history: {
+                main: "Paciente de 45 años que acude a urgencias por dolor abdominal progresivo en hipocondrio derecho y sensación de distensión abdominal de 3 semanas de evolución. Refiere astenia marcada.",
+                details: [
+                    "<strong>Antecedentes:</strong> Bebedor de riesgo (>80g etanol/día) desde hace 10 años. No fármacos habituales.",
+                    "<strong>Exploración Física:</strong> Ictericia cutáneo-mucosa franca. Abdomen distendido con hepatomegalia dolorosa a la palpación (borde hepático a 4cm). Presencia de 'spider angiomas' (arañas vasculares) en tórax superior y eritema palmar.",
+                    "<strong>Digestivo:</strong> Náuseas matutinas sin vómitos. Heces de color normal."
+                ]
+            },
+            validTests: ["bioq_hepatica", "hemograma", "coagulacion", "bioq_gral"],
+            results: {
+                bioq_hepatica: [
+                    { p: "GOT (AST)", v: "250 U/L", f: "high" },
+                    { p: "GPT (ALT)", v: "110 U/L", f: "high" },
+                    { p: "GGT", v: "450 U/L", f: "high" },
+                    { p: "Bilirrubina Total", v: "2.5 mg/dL", f: "high" }
+                ],
+                hemograma: [
+                    { p: "Hb", v: "13.5 g/dL", f: "norm" },
+                    { p: "VCM", v: "102 fL", f: "high" },
+                    { p: "Plaquetas", v: "140.000 /uL", f: "low" }
+                ],
+                coagulacion: [ { p: "INR", v: "1.3", f: "high" } ],
+                bioq_gral: [
+                    { p: "Glucosa", v: "95 mg/dL", f: "norm" },
+                    { p: "Albúmina", v: "3.2 g/dL", f: "low" }
+                ]
+            },
+            diag: {
+                q: "¿Cuál es el diagnóstico más probable según el patrón enzimático?",
+                opts: [
+                    { id: "a", txt: "Hepatitis Vírica Aguda", correct: false },
+                    { id: "b", txt: "Hepatopatía Alcohólica", correct: true },
+                    { id: "c", txt: "Obstrucción Biliar", correct: false }
+                ],
+                expl: "Patrón clásico de hepatopatía alcohólica: Cociente AST/ALT > 2:1 (a diferencia de las víricas donde ALT > AST), elevación marcada de GGT (inductor enzimático del alcohol) y macrocitosis (VCM > 100) en el hemograma."
+            }
+        },
+        {
+            id: 2,
+            title: "Dolor Torácico",
+            tp: "TP 4 - Cardíaco",
+            patient: { name: "Manuel R.", gender: "Varón", age: 60, vitals: { bp: "160/95 mmHg", hr: "110 lpm", temp: "36.8 ºC", sat: "95%" } },
+            history: {
+                main: "Acude por dolor retroesternal opresivo intenso ('como una losa') irradiado a cuello y brazo izquierdo, de inicio en reposo hace 6 horas. No cede con analgésicos.",
+                details: [
+                    "<strong>Antecedentes:</strong> HTA mal controlada, Dislipemia. Fumador de 20 cig/día. Padre fallecido por IAM a los 55 años.",
+                    "<strong>Exploración:</strong> Paciente diaforético (sudoroso), pálido e inquieto. Se lleva la mano al pecho (Signo de Levine).",
+                    "<strong>Auscultación:</strong> Cardíaca rítmica, taquicárdica, sin soplos. Pulmonar con murmullo vesicular conservado."
+                ]
+            },
+            validTests: ["marcadores_card", "bioq_gral", "hemograma", "coagulacion"],
+            results: {
+                marcadores_card: [
+                    { p: "Troponina I", v: "1500 ng/L", f: "high" },
+                    { p: "CK-MB", v: "35 ng/mL", f: "high" }
+                ],
+                bioq_gral: [ { p: "Creatinina", v: "1.0 mg/dL", f: "norm" }, { p: "Potasio", v: "4.1 mEq/L", f: "norm" } ],
+                hemograma: [ { p: "Leucocitos", v: "12.000 /uL", f: "high" } ],
+                coagulacion: [ { p: "INR", v: "1.0", f: "norm" } ]
+            },
+            diag: {
+                q: "Con 6 horas de dolor y Troponina elevada, la conclusión es:",
+                opts: [
+                    { id: "a", txt: "Angina Inestable", correct: false },
+                    { id: "b", txt: "Infarto Agudo de Miocardio (IAM)", correct: true },
+                    { id: "c", txt: "Pericarditis Aguda", correct: false }
+                ],
+                expl: "La elevación de Troponinas (biomarcador de daño miocárdico) confirma la presencia de necrosis celular, lo que distingue al Infarto (IAM) de la Angina Inestable (donde hay isquemia pero no necrosis/enzimas)."
+            }
+        },
+        {
+            id: 3,
+            title: "Coluria Post-Fiesta",
+            tp: "TP 6 - Muscular",
+            patient: { name: "Sofía L.", gender: "Mujer", age: 22, vitals: { bp: "90/60 mmHg", hr: "120 lpm", temp: "37.5 ºC", sat: "98%" } },
+            history: {
+                main: "Traída por servicios de emergencia tras ser encontrada inconsciente en el suelo tras un festival de música electrónica ('Rave') en verano.",
+                details: [
+                    "<strong>Estado Actual:</strong> Confusa, desorientada. Refiere mialgias generalizadas intensas y debilidad muscular extrema.",
+                    "<strong>Exploración:</strong> Signos de deshidratación (mucosas secas, pliegue cutáneo +). Dolor a la palpación muscular difusa.",
+                    "<strong>Orina:</strong> Sondaje vesical objetiva orina escasa de color marrón oscuro ('color Coca-Cola' o coluria)."
+                ]
+            },
+            validTests: ["bioq_muscular", "orina_sist", "bioq_gral", "orina_tox", "gasometria"],
+            results: {
+                bioq_muscular: [
+                    { p: "CPK Total", v: "25,500 U/L", f: "high" },
+                    { p: "LDH", v: "1250 U/L", f: "high" }
+                ],
+                orina_sist: [
+                    { p: "Sangre (Tira)", v: "++++", f: "high" },
+                    { p: "Sedimento", v: "0-1 hematíes/campo", f: "norm" }
+                ],
+                bioq_gral: [
+                    { p: "Potasio (K+)", v: "6.2 mEq/L", f: "high" },
+                    { p: "Creatinina", v: "2.5 mg/dL", f: "high" }
+                ],
+                orina_tox: [ { p: "Anfetaminas/MDMA", v: "POSITIVO", f: "high" } ],
+                gasometria: [ { p: "pH", v: "7.25", f: "low" } ]
+            },
+            diag: {
+                q: "Orina oscura, Tira reactiva (+) para sangre pero Sedimento negativo. ¿Diagnóstico?",
+                opts: [
+                    { id: "a", txt: "Infección Urinaria Grave", correct: false },
+                    { id: "b", txt: "Rabdomiólisis con FRA", correct: true },
+                    { id: "c", txt: "Cólico Nefrítico", correct: false }
+                ],
+                expl: "Es una Rabdomiólisis clásica. La mioglobina liberada por el músculo dañado tiñe la orina y da falso positivo en la tira de sangre (detecta grupo hemo), pero no hay hematíes en el microscopio. La CPK masiva confirma la lisis muscular. Riesgo vital por Hiperpotasemia y Fallo Renal."
+            }
+        },
+        {
+            id: 4,
+            title: "Hematuria Indolora",
+            tp: "TP 2 - Orina",
+            patient: { name: "Carlos M.", gender: "Varón", age: 72, vitals: { bp: "130/80 mmHg", hr: "70 lpm", temp: "36.0 ºC", sat: "96%" } },
+            history: {
+                main: "Consulta por episodios intermitentes y autolimitados de orina roja brillante con coágulos desde hace 2 semanas. Totalmente asintomático entre episodios.",
+                details: [
+                    "<strong>Antecedentes:</strong> Fumador severo (IPA >40) desde la juventud. Jubilado de la industria química (exposición a tintes).",
+                    "<strong>Urología:</strong> Niega disuria (dolor al orinar), urgencia miccional o dolor lumbar. No fiebre.",
+                    "<strong>Exploración:</strong> Abdomen blando y depresible. Puñopercusión renal negativa bilateral."
+                ]
+            },
+            validTests: ["orina_sist", "hemograma", "cultivo_orina", "coagulacion"],
+            results: {
+                orina_sist: [
+                    { p: "Color", v: "Rojo", f: "abn" },
+                    { p: "Sedimento", v: ">100 hematíes/campo", f: "high" },
+                    { p: "Nitritos", v: "Negativo", f: "norm" }
+                ],
+                cultivo_orina: [ { p: "Cultivo", v: "Negativo (Estéril)", f: "norm" } ],
+                hemograma: [ { p: "Hb", v: "11.5 g/dL", f: "low" } ],
+                coagulacion: [ { p: "INR", v: "1.0", f: "norm" } ]
+            },
+            diag: {
+                q: "Hematuria macroscópica indolora en paciente de riesgo. Sospecha principal:",
+                opts: [
+                    { id: "a", txt: "Cistitis Hemorrágica", correct: false },
+                    { id: "b", txt: "Carcinoma Urotelial (Vejiga)", correct: true },
+                    { id: "c", txt: "Litiasis Renal", correct: false }
+                ],
+                expl: "La 'regla de oro': Toda hematuria macroscópica asintomática en paciente >50 años, especialmente fumador o con exposición química, es Cáncer de Vejiga hasta demostrar lo contrario. La ausencia de nitritos y síntomas descarta infección."
+            }
+        },
+        {
+            id: 5,
+            title: "Síndrome Anémico",
+            tp: "TP 1 - Hematología",
+            patient: { name: "Laura S.", gender: "Mujer", age: 32, vitals: { bp: "110/60 mmHg", hr: "95 lpm", temp: "36.2 ºC", sat: "99%" } },
+            history: {
+                main: "Acude por astenia (cansancio) progresiva de 6 meses de evolución, disnea de esfuerzo al subir escaleras y mareos ocasionales.",
+                details: [
+                    "<strong>Ginecología:</strong> Menstruaciones abundantes (hipermenorrea) de 7 días de duración.",
+                    "<strong>Exploración:</strong> Palidez cutáneo-mucosa intensa. Taquicardia leve en reposo. Uñas frágiles y cóncavas (coiloniquia). Pelo ralo.",
+                    "<strong>Digestivo:</strong> Niega sangrado rectal o dolor epigástrico."
+                ]
+            },
+            validTests: ["hemograma", "bioq_gral"],
+            results: {
+                hemograma: [
+                    { p: "Hb", v: "9.2 g/dL", f: "low" },
+                    { p: "VCM", v: "68 fL", f: "low" },
+                    { p: "ADE (RDW)", v: "18%", f: "high" },
+                    { p: "Plaquetas", v: "450.000 /uL", f: "high" }
+                ],
+                bioq_gral: [
+                    { p: "Ferritina", v: "8 ng/mL", f: "low" },
+                    { p: "Hierro Sérico", v: "30 ug/dL", f: "low" }
+                ]
+            },
+            diag: {
+                q: "Anemia Microcítica (VCM bajo) con Ferritina baja. ¿Diagnóstico?",
+                opts: [
+                    { id: "a", txt: "Talasemia Minor", correct: false },
+                    { id: "b", txt: "Anemia Ferropénica", correct: true },
+                    { id: "c", txt: "Anemia Perniciosa", correct: false }
+                ],
+                expl: "Es una Anemia Ferropénica clásica por pérdidas ginecológicas. El VCM bajo indica microcitosis y la Ferritina baja confirma que los depósitos de hierro están vacíos (a diferencia de la Talasemia donde el hierro suele ser normal/alto)."
+            }
+        },
+        {
+            id: 6,
+            title: "Insuf. Respiratoria",
+            tp: "TP 7 - Infeccioso",
+            patient: { name: "Carmen D.", gender: "Mujer", age: 68, vitals: { bp: "115/75 mmHg", hr: "105 lpm", temp: "38.5 ºC", sat: "88% (aire ambiente)" } },
+            history: {
+                main: "Paciente con antecedentes de EPOC que acude por disnea progresiva de 3 días de evolución, fiebre alta y aumento de la expectoración (esputo purulento verdoso).",
+                details: [
+                    "<strong>Exploración:</strong> Taquipnea (28 rpm) con uso de musculatura accesoria. Cianosis labial.",
+                    "<strong>Auscultación:</strong> Crepitantes gruesos y disminución del murmullo vesicular en base derecha.",
+                    "<strong>Rx Tórax (Descripción):</strong> Se observa opacidad alveolar (consolidación) en lóbulo inferior derecho."
+                ]
+            },
+            validTests: ["gasometria", "cultivo_esputo", "hemograma", "bioq_gral", "rx_torax", "procalcitonina"],
+            results: {
+                gasometria: [
+                    { p: "pH", v: "7.36", f: "norm" },
+                    { p: "pCO2", v: "55 mmHg", f: "high" },
+                    { p: "pO2", v: "58 mmHg", f: "low" },
+                    { p: "HCO3", v: "32 mmol/L", f: "high" }
+                ],
+                hemograma: [
+                    { p: "Leucocitos", v: "18.500 /uL", f: "high" },
+                    { p: "Neutrófilos", v: "85%", f: "high" }
+                ],
+                cultivo_esputo: [
+                    { p: "Tinción Gram", v: ">25 leucocitos/campo", f: "abn" },
+                    { p: "Cultivo", v: "Positivo: Pseudomonas aeruginosa", f: "abn" }
+                ],
+                procalcitonina: [ { p: "Valor", v: "2.5 ng/mL", f: "high" } ],
+                rx_torax: [ { p: "Informe", v: "Consolidación LID", f: "abn" } ],
+                bioq_gral: [ { p: "PCR", v: "150 mg/L", f: "high" } ]
+            },
+            diag: {
+                q: "Gasometría (Acidosis Resp. Compensada) + Cultivo (+). Diagnóstico:",
+                opts: [
+                    { id: "a", txt: "Neumonía por Pseudomonas", correct: true },
+                    { id: "b", txt: "Tromboembolismo Pulmonar", correct: false },
+                    { id: "c", txt: "Insuficiencia Cardíaca", correct: false }
+                ],
+                expl: "El cuadro es una Neumonía bacteriana (Fiebre, Esputo purulento, Rx con opacidad). La Gasometría muestra Insuficiencia Respiratoria Global con Acidosis Respiratoria Compensada (pH normal gracias al riñón que retiene HCO3, típico de EPOC reagudizado). El cultivo confirma la etiología: Pseudomonas aeruginosa."
+            }
+        }
+    ];
+
+    /**
+     * STATE
+     */
+    let activeCase = null;
+    let efficiency = 100;
+    let gameState = {};
+
+    // Init
+    window.onload = () => {
+        cases.forEach(c => {
+            gameState[c.id] = { step: 1, requested: [], finished: false, score: 0, failed: false };
+        });
+        renderSidebar();
+        
+        // Modal logic fix
+        document.getElementById('modal').style.transition = "opacity 0.3s ease-in-out";
+    };
+
+    function renderSidebar() {
+        const list = document.getElementById('case-list');
+        list.innerHTML = '';
+        const done = Object.values(gameState).filter(s => s.finished).length;
+        document.getElementById('cases-count').innerText = `${done}/${cases.length}`;
+
+        cases.forEach(c => {
+            const state = gameState[c.id];
+            const isActive = activeCase && activeCase.id === c.id;
+            
+            const div = document.createElement('div');
+            let borderClass = isActive ? "border-l-4 border-blue-600 bg-blue-50" : "hover:bg-slate-50";
+            if (state.finished) borderClass += " opacity-60";
+            
+            div.className = `p-3 border-b border-slate-100 cursor-pointer transition ${borderClass}`;
+            div.onclick = () => loadCase(c.id);
+            
+            let statusIcon = "";
+            if(state.finished && !state.failed) statusIcon = '<i class="fa-solid fa-check text-green-500"></i>';
+            if(state.failed) statusIcon = '<i class="fa-solid fa-xmark text-red-500"></i>';
+
+            div.innerHTML = `
+                <div class="flex justify-between items-center">
+                    <span class="text-sm font-bold text-slate-700">${c.title}</span>
+                    ${statusIcon}
+                </div>
+                <div class="text-[10px] text-slate-400 mt-1 flex items-center gap-1">
+                    <span class="bg-slate-200 px-1 rounded text-slate-600">${c.tp.split(" ")[0] + c.tp.split(" ")[1]}</span>
+                    ${c.patient.gender}, ${c.patient.age}a
+                </div>
+            `;
+            list.appendChild(div);
+        });
+    }
+
+    function loadCase(id) {
+        activeCase = cases.find(c => c.id === id);
+        const state = gameState[id];
+        updateEfficiencyUI();
+
+        document.getElementById('empty-state').classList.add('hidden');
+        document.getElementById('active-case-container').classList.remove('hidden');
+
+        // Header
+        document.getElementById('patient-name').innerText = activeCase.patient.name;
+        document.getElementById('patient-initials').innerText = activeCase.patient.name.split(" ").map(n=>n[0]).join("");
+        document.getElementById('patient-details').innerText = `${activeCase.patient.gender}, ${activeCase.patient.age} años`;
+        document.getElementById('mini-bp').innerText = activeCase.patient.vitals.bp;
+        document.getElementById('mini-hr').innerText = activeCase.patient.vitals.hr;
+        document.getElementById('mini-temp').innerText = activeCase.patient.vitals.temp;
+        document.getElementById('mini-sat').innerText = activeCase.patient.vitals.sat;
+
+        // History
+        document.getElementById('history-main').innerHTML = activeCase.history.main;
+        document.getElementById('history-list').innerHTML = activeCase.history.details.map(d => `<li class="flex gap-2 items-start"><i class="fa-solid fa-caret-right text-blue-400 mt-1 shrink-0"></i><span>${d}</span></li>`).join('');
+
+        // Menu Construction
+        const menu = document.getElementById('full-test-menu');
+        menu.innerHTML = '';
+        const categories = [...new Set(MASTER_TEST_LIST.map(t => t.category))];
+        
+        categories.forEach(cat => {
+            const catHeader = document.createElement('div');
+            catHeader.className = "text-[10px] font-bold text-slate-400 uppercase mt-3 mb-1 px-2 tracking-wider";
+            catHeader.innerText = cat;
+            menu.appendChild(catHeader);
+
+            const items = MASTER_TEST_LIST.filter(t => t.category === cat);
+            items.forEach(t => {
+                const btn = document.createElement('button');
+                const isRequested = state.requested.includes(t.id);
+                
+                let btnClass = "w-full text-left px-3 py-2 text-xs rounded mb-1 transition flex justify-between items-center ";
+                if (isRequested) {
+                    btnClass += "bg-blue-50 text-blue-600 border border-blue-100 cursor-default font-semibold";
+                } else {
+                    btnClass += "bg-white border border-slate-200 hover:border-blue-400 hover:text-blue-600 shadow-sm";
+                }
+
+                btn.className = btnClass;
+                btn.innerHTML = `<span>${t.name}</span> ${isRequested ? '<i class="fa-solid fa-check"></i>' : ''}`;
+                
+                if (!isRequested && !state.finished && !state.failed) {
+                    btn.onclick = () => handleRequest(t.id, btn);
+                }
+                menu.appendChild(btn);
+            });
+        });
+
+        renderResultsArea(id);
+
+        // Diagnosis
+        document.getElementById('diag-question').innerText = activeCase.diag.q;
+        const diagCont = document.getElementById('diag-options');
+        diagCont.innerHTML = '';
+        activeCase.diag.opts.forEach(opt => {
+            const btn = document.createElement('button');
+            btn.className = "w-full text-left p-4 rounded-lg border border-slate-200 bg-slate-50 hover:bg-white hover:shadow-md transition text-sm mb-2 option-btn font-medium text-slate-700 relative overflow-hidden";
+            
+            if (state.finished || state.failed) {
+                if (opt.correct) btn.classList.add('correct');
+                else btn.classList.add('opacity-50');
+            }
+
+            btn.innerHTML = `<span class="font-bold mr-2 text-slate-400 text-xs uppercase tracking-widest">${opt.id})</span> ${opt.txt}`;
+            
+            if (!state.finished && !state.failed) {
+                btn.onclick = () => solveCase(opt.correct, btn);
+            }
+            diagCont.appendChild(btn);
+        });
+
+        checkLocks(id);
+        if (state.step === 1) trySwitchTab('history');
+        else if (state.step === 2) trySwitchTab('lab');
+        else trySwitchTab('diagnosis');
+        
+        renderSidebar();
+    }
+
+    // Logic
+    function handleRequest(testId, btnElement) {
+        const state = gameState[activeCase.id];
+        
+        if (activeCase.validTests.includes(testId)) {
+            state.requested.push(testId);
+            
+            btnElement.className = "w-full text-left px-3 py-2 text-xs rounded mb-1 bg-blue-100 text-blue-800 border border-blue-300 font-bold transition flex justify-between items-center";
+            btnElement.innerHTML = `<span>${MASTER_TEST_LIST.find(t=>t.id===testId).name}</span> <i class="fa-solid fa-check"></i>`;
+            btnElement.onclick = null;
+
+            showToast("Solicitud Aceptada", "Procesando muestra...", "success");
+            renderResultsArea(activeCase.id);
+            checkLocks(activeCase.id);
+        } else {
+            efficiency -= 10;
+            if(efficiency < 0) efficiency = 0;
+            updateEfficiencyUI();
+
+            btnElement.classList.add('shake', 'border-red-400', 'bg-red-50', 'text-red-600');
+            setTimeout(() => btnElement.classList.remove('shake', 'border-red-400', 'bg-red-50', 'text-red-600'), 500);
+
+            showToast("Solicitud Rechazada", "Prueba no indicada clínicamente. -10% Eficiencia.", "error");
+        }
+    }
+
+    function renderResultsArea(id) {
+        const state = gameState[id];
+        const container = document.getElementById('results-area');
+        
+        if (state.requested.length === 0) {
+            container.innerHTML = `<div id="empty-results" class="absolute inset-0 flex flex-col items-center justify-center text-slate-300"><i class="fa-solid fa-vial-circle-check text-5xl mb-3 opacity-30"></i><p class="text-sm font-medium">Panel de resultados vacío.</p></div>`;
+            return;
+        }
+
+        container.innerHTML = '';
+        state.requested.forEach(testId => {
+            const testMeta = MASTER_TEST_LIST.find(t=>t.id===testId);
+            const testData = activeCase.results[testId];
+            if (!testData) return; 
+
+            const card = document.createElement('div');
+            card.className = "bg-white rounded-lg shadow-sm border border-slate-200 mb-4 overflow-hidden fade-in";
+            
+            let rows = testData.map(r => {
+                let color = "text-slate-700";
+                let icon = "";
+                let bg = "";
+                if(r.f === "high") { color = "text-red-600 font-bold"; icon = "↑"; bg = "bg-red-50/50"; }
+                if(r.f === "low") { color = "text-blue-600 font-bold"; icon = "↓"; bg = "bg-blue-50/50"; }
+                if(r.f === "abn") { color = "text-orange-600 font-bold"; icon = "!"; bg = "bg-orange-50/50"; }
+                
+                return `<div class="flex justify-between text-xs py-2 px-3 border-b border-slate-50 last:border-0 items-center ${bg}">
+                    <span class="text-slate-600 font-medium">${r.p}</span>
+                    <span class="font-mono ${color}">${r.v} ${icon}</span>
+                </div>`;
+            }).join('');
+
+            card.innerHTML = `
+                <div class="px-3 py-2 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
+                    <span class="font-bold text-xs text-slate-700 uppercase tracking-wide flex items-center gap-2">
+                         ${testMeta.name}
+                    </span>
+                    <i class="fa-solid fa-check-circle text-green-500 text-xs"></i>
+                </div>
+                <div>${rows}</div>
+            `;
+            container.prepend(card);
+        });
+    }
+
+    function solveCase(isCorrect, btn) {
+        const state = gameState[activeCase.id];
+        if (isCorrect) {
+            btn.classList.add('correct');
+            state.finished = true;
+            showModal(true, activeCase.diag.expl);
+        } else {
+            btn.classList.add('wrong');
+            state.finished = true;
+            state.failed = true;
+            showModal(false, activeCase.diag.expl);
+        }
+        checkLocks(activeCase.id);
+        renderSidebar();
+    }
+
+    // UI Utilities
+    function updateEfficiencyUI() {
+        const bar = document.getElementById('efficiency-bar');
+        bar.style.width = efficiency + "%";
+        if (efficiency > 70) bar.className = "h-full bg-green-500 transition-all duration-500";
+        else if (efficiency > 30) bar.className = "h-full bg-yellow-500 transition-all duration-500";
+        else bar.className = "h-full bg-red-600 transition-all duration-500";
+    }
+
+    function trySwitchTab(tabId) {
+        const state = gameState[activeCase.id];
+        if (tabId === 'lab' && state.step < 1) return; 
+        if (tabId === 'diagnosis' && state.requested.length === 0 && !state.finished && !state.failed) {
+            showToast("Bloqueado", "Debe solicitar pruebas antes de diagnosticar.", "error");
+            return;
+        }
+
+        ['history', 'lab', 'diagnosis'].forEach(t => {
+            document.getElementById(`tab-${t}`).classList.add('hidden');
+            const btn = document.getElementById(`tab-btn-${t}`);
+            btn.classList.remove('selected-tab', 'text-blue-700', 'border-blue-600');
+            btn.classList.add('border-transparent');
+        });
+
+        document.getElementById(`tab-${tabId}`).classList.remove('hidden');
+        const activeBtn = document.getElementById(`tab-btn-${tabId}`);
+        activeBtn.classList.add('selected-tab', 'text-blue-700', 'border-blue-600');
+        activeBtn.classList.remove('border-transparent');
+        
+        if(tabId === 'lab' && state.step < 2) state.step = 2;
+        if(tabId === 'diagnosis' && state.step < 3) state.step = 3;
+    }
+
+    function unlockTab(tabName) { trySwitchTab(tabName); }
+
+    function checkLocks(id) {
+        const state = gameState[id];
+        const labBtn = document.getElementById('tab-btn-lab');
+        const diagBtn = document.getElementById('tab-btn-diagnosis');
+        const btnDiagInLab = document.getElementById('btn-diag');
+
+        labBtn.classList.remove('disabled-tab');
+        document.getElementById('lock-lab').className = "hidden";
+
+        if (state.requested.length > 0 || state.finished || state.failed) {
+            diagBtn.classList.remove('disabled-tab');
+            document.getElementById('lock-diag').className = "hidden";
+            btnDiagInLab.disabled = false;
+            btnDiagInLab.className = "bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-lg text-sm font-medium transition flex items-center gap-2 shadow-sm transform hover:scale-105";
+        } else {
+            diagBtn.classList.add('disabled-tab');
+            document.getElementById('lock-diag').className = "fa-solid fa-lock text-[10px]";
+        }
+    }
+
+    function showToast(title, msg, type) {
+        const t = document.getElementById('toast');
+        const icon = document.getElementById('toast-icon');
+        const tit = document.getElementById('toast-title');
+        const body = document.getElementById('toast-msg');
+
+        t.classList.remove('translate-y-32');
+        if (type === 'success') {
+            t.className = "fixed bottom-6 right-6 bg-white border-l-4 border-green-500 p-4 rounded shadow-2xl transform transition-transform duration-500 z-50 flex items-start gap-3 max-w-sm";
+            icon.innerHTML = '<i class="fa-solid fa-circle-check text-green-500"></i>';
+            tit.classList.add('text-green-800');
+        } else {
+            t.className = "fixed bottom-6 right-6 bg-white border-l-4 border-red-500 p-4 rounded shadow-2xl transform transition-transform duration-500 z-50 flex items-start gap-3 max-w-sm";
+            icon.innerHTML = '<i class="fa-solid fa-circle-xmark text-red-500"></i>';
+            tit.classList.add('text-red-800');
+        }
+
+        tit.innerText = title;
+        body.innerText = msg;
+
+        setTimeout(() => { t.classList.add('translate-y-32'); }, 3000);
+    }
+
+    function showModal(success, text) {
+        const m = document.getElementById('modal');
+        const icon = document.getElementById('modal-icon');
+        const title = document.getElementById('modal-title');
+        const header = document.getElementById('modal-header-bg');
+        
+        m.classList.remove('hidden');
+        // Trigger reflow
+        void m.offsetWidth;
+        m.classList.remove('opacity-0');
+        m.firstElementChild.classList.remove('scale-95');
+
+        if(success) {
+            icon.className = "w-16 h-16 rounded-full flex items-center justify-center text-3xl mx-auto mb-3 shadow-sm bg-green-100 text-green-600";
+            icon.innerHTML = '<i class="fa-solid fa-trophy"></i>';
+            title.innerText = "¡Diagnóstico Correcto!";
+            title.className = "text-xl font-bold text-green-700";
+            header.className = "p-6 text-center border-b border-green-100 bg-green-50";
+        } else {
+            icon.className = "w-16 h-16 rounded-full flex items-center justify-center text-3xl mx-auto mb-3 shadow-sm bg-red-100 text-red-600";
+            icon.innerHTML = '<i class="fa-solid fa-skull-crossbones"></i>';
+            title.innerText = "Diagnóstico Erróneo";
+            title.className = "text-xl font-bold text-red-700";
+            header.className = "p-6 text-center border-b border-red-100 bg-red-50";
+        }
+        document.getElementById('modal-content').innerText = text;
+    }
+
+    function closeModal() {
+        const m = document.getElementById('modal');
+        m.classList.add('opacity-0');
+        m.firstElementChild.classList.add('scale-95');
+        setTimeout(() => m.classList.add('hidden'), 300);
+    }
+</script>
+</body>
+</html>
